@@ -1,0 +1,286 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Scrinium</title>
+<meta name="claude:search" content="A personal vocabulary library for English, French and German. Look up words, keep them as cards, and practise meanings and synonyms daily with spoken pronunciation. Styled like an index card catalogue.">
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@800&family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,600;1,7..72,400&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#000;--card:#111;--ink:#e8eeea;--mute:#999;--line:#333;--accent:#fff;--on:#000;--rule:#666;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);color-scheme:dark}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+::selection{background:#555;color:#fff}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 Literata,Georgia,serif}
+main{max-width:36rem;margin:auto;padding:1rem}
+header{display:flex;justify-content:space-between;align-items:center;gap:.5rem;flex-wrap:wrap}
+h1{font-family:'Playfair Display',Georgia,serif;font-size:1.6rem;font-weight:800;letter-spacing:.01em;margin:0}
+button,input,select,textarea{font:inherit;color:inherit;border:1px solid var(--line);background:var(--card);border-radius:4px;padding:.55rem .8rem}
+input,textarea{width:100%;margin:.3rem 0}
+button{cursor:pointer}
+.go{background:var(--accent);color:var(--on);border-color:var(--accent)}
+:focus-visible{outline:2px solid var(--rule);outline-offset:2px}
+nav{display:flex;flex-wrap:wrap;margin:1rem 0 0;gap:.25rem}
+nav button{border-radius:8px 8px 0 0;border-bottom:0;background:transparent}
+nav button[aria-selected=true]{background:#2a2a2a;font-weight:600}
+.card{background:var(--card);border:1px solid var(--line);border-radius:0 6px 6px 6px;padding:1.2rem;margin-bottom:.8rem}
+.word{flex-wrap:wrap;font-size:2rem;font-weight:600;border-bottom:2px solid var(--rule);padding-bottom:.3rem;margin:0 0 .8rem;display:flex;justify-content:space-between;align-items:center;gap:.5rem;overflow-wrap:anywhere}
+.word button{font-size:1rem;font-weight:400}
+.word small{flex-basis:100%;font-size:.85rem;font-weight:400;color:var(--mute)}
+.row{display:flex;flex-wrap:wrap;gap:.5rem;margin-top:.6rem}
+.opt{display:block;width:100%;text-align:left;margin:.4rem 0}
+.right{border:2px solid #2fbf71;background:#0d2a1b;font-weight:600}
+.wrong{border:2px solid #e5484d;background:#2e1215}
+.card.ok{border-color:#2fbf71;box-shadow:0 0 0 2px #2fbf71,0 0 26px #2fbf7166}
+.card.bad{border-color:#e5484d;box-shadow:0 0 0 2px #e5484d,0 0 26px #e5484d66}
+.ans{border:2px solid #2fbf71;background:#0d2a1b;border-radius:4px;padding:.6rem .8rem;margin:.5rem 0}
+.ans p{margin:.3rem 0}
+.mute{color:var(--mute);font-size:.9rem}
+</style>
+</head>
+<body>
+<main>
+<header><h1>Scrinium</h1>
+<select id="lang" aria-label="Language to practise"><option value="en">English</option><option value="fr">Français</option><option value="de">Deutsch</option></select></header>
+<nav><button data-v="practice">Practice</button><button data-v="daily">Word of the day</button><button data-v="add">Dictionary</button><button data-v="cards">My cards</button></nav>
+<p class="mute" id="status" role="status">Opening your cards…</p>
+<div id="view" aria-live="polite"></div>
+</main>
+<script>
+const $=s=>document.querySelector(s),view=$('#view');
+const names={en:'English',fr:'French',de:'German'},voices={en:'en-GB',fr:'fr-FR',de:'de-DE'};
+let cards={},tab='practice',lang='en',db=null,uid=null,sample=null,session=null,mode='mc',ready=false;
+try{lang=localStorage.getItem('lang')||'en'}catch(e){}
+function el(tag,props,...kids){const n=Object.assign(document.createElement(tag),props);n.append(...kids.filter(k=>k!=null));return n}
+const btn=(t,f,c)=>el('button',{type:'button',textContent:t,onclick:f,className:c||''});
+const mine=()=>Object.values(cards).filter(c=>c.lang===lang);
+const today=()=>new Date().toLocaleDateString('en-CA');
+const shuffle=a=>a.map(x=>[Math.random(),x]).sort((p,q)=>p[0]-q[0]).map(x=>x[1]);
+let utter=null;
+const own=c=>c.native&&c.lang!=='en'?el('p',{lang:c.lang,textContent:names[c.lang]+': '+c.native}):null;
+function speak(word,l){
+ const s=window.speechSynthesis,fail=()=>$('#status').textContent='No sound? This view may block speech. Open the page in Safari or Chrome and check that silent mode is off.';
+ if(!s||!window.SpeechSynthesisUtterance)return fail();
+ if(s.speaking||s.pending)s.cancel();s.resume();
+ const u=utter=new SpeechSynthesisUtterance(word);u.lang=voices[l];u.rate=.85;
+ const all=s.getVoices().filter(v=>v.lang.replace('_','-').startsWith(l)),v=all.find(v=>v.localService)||all[0];if(v)u.voice=v;
+ let ok=false;u.onstart=()=>{ok=true;$('#status').textContent=''};u.onerror=e=>{if(e.error!=='interrupted'&&e.error!=='canceled')fail()};
+ s.speak(u);setTimeout(()=>{if(!ok&&utter===u)fail()},3000);
+}
+const head=c=>el('div',{className:'word',lang:c.lang},c.word,btn('Listen',()=>speak(c.word,c.lang)),c.say?el('small',{textContent:c.say}):null);
+const sayRule='"say":"easy English-reader respelling of the pronunciation, hyphenated, stressed syllable in capitals, like wah-ZOH for oiseau"';
+function local(){try{localStorage.setItem('cards',JSON.stringify(cards))}catch(e){$('#status').textContent='This browser could not save your cards.'}}
+async function save(c){cards[c.id]=c;if(!db)return local();try{await db.doc('data/users/'+uid+'/'+c.id).set(c)}catch(e){$('#status').textContent='Could not save “'+c.word+'”. Try again.'}}
+async function remove(c){delete cards[c.id];if(!db)return local();try{await db.doc('data/users/'+uid+'/'+c.id).delete()}catch(e){$('#status').textContent='Could not delete that card.'}}
+
+function render(){
+ document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-selected',b.dataset.v===tab));
+ view.replaceChildren();
+ if(!ready)return;
+ ({practice,daily,add,cards:catalogue})[tab]();
+}
+const isNew=c=>Date.now()-(+String(c.id).slice(1)||0)<7*864e5;
+function practice(){
+ if(session)return question();
+ const all=mine(),fresh=all.filter(c=>isNew(c)&&c.last!==today()),due=all.filter(c=>!isNew(c)&&(!c.due||c.due<=today())).sort((a,b)=>(a.miss?0:!a.seen?1:2)-(b.miss?0:!b.seen?1:2)||(a.due||'').localeCompare(b.due||'')),LIMIT=20;
+ const box=el('div',{className:'card'});view.append(box);
+ if(!all.length){box.append(el('p',{textContent:'No '+names[lang]+' cards yet. Add your first word to start practising.'}),btn('Look up a word',()=>{tab='add';render()},'go'));return}
+ const sel=el('select',{onchange:e=>mode=e.target.value},el('option',{value:'mc',textContent:'Multiple choice'}),el('option',{value:'write',textContent:'Write the answer'}));
+ sel.value=mode;
+ const start=(list,types=['m'],record=true)=>{session={q:shuffle(list).flatMap(c=>types.filter(t=>t==='m'||c.synonyms.length).map(t=>({c,t}))),i:0,miss:new Set(),n:0,record};question(true)};
+ const syn=all.filter(c=>c.synonyms.length);
+ const total=fresh.length+due.length;
+ box.append(el('p',{textContent:total?(fresh.length?fresh.length+' new '+(fresh.length>1?'cards':'card')+' from this week':'')+(fresh.length&&due.length?' and ':'')+(due.length?due.length+' '+(due.length>1?'cards':'card')+' to review'+(due.length>LIMIT?' (the '+LIMIT+' waiting longest today)':''):'')+'.':'You’re done for today. Cards come back when you haven’t seen them for a while.'}),el('label',{textContent:'Meaning questions: '},sel),
+  el('div',{className:'row'},total?btn('Start daily practice',()=>start([...fresh,...due.slice(0,LIMIT)]),'go'):null,syn.length?btn('Practise synonyms only',()=>start(syn,['s'],false)):null));
+}
+function question(fresh){
+ view.replaceChildren();
+ const s=session,item=s.q[s.i],box=el('div',{className:'card'});view.append(box);
+ if(!item){box.append(el('p',{textContent:'Session finished. You got '+s.n+' of '+s.q.length+' right.'}),btn('Done',()=>{session=null;render()},'go'));return}
+ const c=item.c,meaning=item.t==='m';
+ box.append(el('p',{className:'mute',textContent:(s.i+1)+' of '+s.q.length}),head(c),el('p',{textContent:meaning?'What does this word mean?':'Write some synonyms for this word.'}));
+ const answer=el('div');box.append(answer);
+ let done=false;
+ const grade=ok=>{if(done)return;done=true;box.classList.add(ok?'ok':'bad');if(ok)s.n++;else s.miss.add(c.id);
+  const last=!s.q.slice(s.i+1).some(x=>x.c.id===c.id);
+  if(last&&s.record){const bad=s.miss.has(c.id),young=isNew(c),lv=bad?0:young?(c.box||0):Math.min((c.box||0)+1,5),d=new Date();d.setDate(d.getDate()+[1,3,7,14,30,60][young?0:lv]);save({...c,box:lv,seen:true,miss:bad,last:today(),due:d.toLocaleDateString('en-CA')})}};
+ const next=()=>{s.i++;question(true)};
+ const others=shuffle([...new Set([...mine().filter(x=>x.id!==c.id).map(x=>x.meaning),...(c.wrong||[])])].filter(m=>m!==c.meaning)).slice(0,3);
+ if(meaning&&mode==='mc'&&others.length){
+  const opts=shuffle([c.meaning,...others]).map(m=>{const b=btn(m,()=>{if(done)return;grade(m===c.meaning);opts.forEach(o=>{if(o.textContent===c.meaning)o.classList.add('right')});if(m!==c.meaning)b.classList.add('wrong');answer.append(btn('Next',next,'go'))},'opt');return b});
+  answer.append(...opts);
+ }else{
+  const input=el('textarea',{rows:2,placeholder:meaning?'The meaning, in your own words':'Separate with commas'});
+  const reveal=btn('Show answer',()=>{reveal.remove();
+   const typed=input.value.toLowerCase().split(/[,;\n]+/).map(x=>x.trim());
+   const hits=meaning?[]:c.synonyms.filter(y=>typed.includes(y.toLowerCase()));
+   const row=el('div',{className:'row'}),after=ok=>{grade(ok);row.replaceChildren(btn('Next',next,'go'))};
+   row.append(btn('I got it',()=>after(true),'go'),btn('I missed it',()=>after(false)));
+   answer.append(el('div',{className:'ans'},el('p',{textContent:meaning?c.meaning:c.synonyms.join(', ')}),meaning?own(c):null),hits.length?el('p',{className:'mute',textContent:'You matched: '+hits.join(', ')}):null,c.example?el('p',{lang:c.lang,textContent:c.example}):null,row)},'go');
+  answer.append(input,reveal);
+ }
+ box.append(el('div',{className:'row'},btn('End session',()=>{session=null;render()})));
+ if(fresh)speak(c.word,c.lang);
+}
+const stock={
+ en:'buoyant:BOY-unt|quell:KWEL|wistful:WIST-ful|serene:suh-REEN|candour:KAN-der|linger:LING-ger|solace:SOL-iss|fervent:FUR-vunt|elusive:ih-LOO-siv|languid:LANG-gwid|poignant:POY-nyunt|reverie:REV-uh-ree|tranquil:TRANG-kwil|yearn:YURN|austere:aw-STEER|ponder:PON-der|resilient:rih-ZIL-yunt|sombre:SOM-ber|vivid:VIV-id|meander:mee-AN-der',
+ fr:'flâner:flah-NAY|épanouir:ay-pah-NWEER|lueur:lew-UR|éphémère:ay-fay-MAIR|songeur:sohn-ZHUR|apaiser:ah-pay-ZAY|effleurer:ay-flur-RAY|frisson:free-SOHN|serein:suh-RAN|dérober:day-roh-BAY|lassitude:lah-see-TEWD|clairière:klair-YAIR',
+ de:'Sehnsucht:ZAYN-zukht|behutsam:buh-HOOT-zahm|Wehmut:VAY-moot|verweilen:fair-VY-len|Zuversicht:TSOO-fer-zikht|schimmern:SHIM-ern|Geborgenheit:guh-BOR-gen-hyt|flüchtig:FLEWKH-tikh|Anmut:AHN-moot|grübeln:GREW-beln|gelassen:guh-LAH-sen|Dämmerung:DEM-uh-roong'
+};
+async function curated(l,day){
+ const list=stock[l].split('|'),n=Math.floor(Date.parse(day)/864e5);
+ for(let i=0;i<4;i++){const[w,say]=list[(n+i)%list.length].split(':'),d=await wiktionary(w,l);if(d.found)return{...d,say}}
+ throw new Error('no entry');
+}
+async function daily(){
+ const l=lang,day=today(),key='wotd3-'+l,box=el('div',{className:'card'},el('p',{textContent:'Finding today’s word…'}));view.append(box);
+ let past=[],d=null;
+ try{const k=JSON.parse(localStorage.getItem(key))||{};past=k.past||[];if(k.day===day)d=k.d}catch(e){}
+ if(!d){
+  const s=await sampleReady;
+  const avoid=[...past,...mine().map(c=>c.word)].slice(-150);
+  try{d=await (pending[key]||=!s?curated(l,day):s.json('Pick a random '+names[l]+' word of the day for '+day+'. It must be a real word that readers meet in novels, poetry, essays or philosophy: moderately advanced but familiar to a well-read person, at the level of buoyant, quell or wistful. Not a basic word (like happy or sad) and nothing obscure, archaic or highly academic. Do not pick any of: '+JSON.stringify(avoid)+'. Reply with only JSON: {"word":"with article if a German or French noun",'+sayRule+',"meaning":"short English definition","native":"short definition written in '+names[l]+', empty for English","synonyms":["3 to 5 '+names[l]+' synonyms"],"example":"one '+names[l]+' sentence","wrong":["3 plausible but incorrect English definitions"]}',{cache:false}));
+   localStorage.setItem(key,JSON.stringify({day,d,past:[...past,d.word].slice(-150)}))}
+  catch(e){delete pending[key];if(!d){box.replaceChildren(el('p',{textContent:'Couldn’t fetch today’s word.'}),btn('Try again',render,'go'));return}}
+ }
+ const has=()=>Object.values(cards).some(c=>c.lang===l&&c.word.toLowerCase()===d.word.toLowerCase());
+ const b=btn(has()?'In your cards':'Add to my cards',()=>{if(has())return;save({id:'c'+Date.now(),lang:l,word:d.word,say:d.say||'',meaning:d.meaning,native:d.native||'',synonyms:d.synonyms||[],example:d.example||'',wrong:d.wrong||[],box:0,due:today()});b.textContent='Added to your cards';b.disabled=true},'go');
+ b.disabled=has();
+ box.replaceChildren(head({word:d.word,say:d.say,lang:l}),el('p',{textContent:d.meaning}),own({...d,lang:l}),el('p',{className:'mute',textContent:(d.synonyms||[]).join(', ')}),el('p',{lang:l,textContent:d.example||''}),el('div',{className:'row'},b));
+}
+let filled=false;
+async function backfill(){
+ const s=await sampleReady,need=Object.values(cards).filter(c=>!c.say).slice(0,40);
+ if(filled||!need.length)return;filled=true;
+ try{
+  if(s){const r=await s.json('Give pronunciations for these words. Reply with only a JSON array of strings in the same order, each an '+sayRule.slice(6)+'. Words: '+JSON.stringify(need.map(c=>({word:c.word,language:names[c.lang]}))));
+   for(const [i,c] of need.entries())if(r[i]&&cards[c.id])await save({...cards[c.id],say:String(r[i])})}
+  else for(const c of need){const p=await pron(c.word,c.lang).catch(()=>'');if(p&&cards[c.id])await save({...cards[c.id],say:p})}
+  if(!session)render()}catch(e){}
+}
+function clean(t){
+ t=t.replace(/<ref[^>]*\/>|<ref[\s\S]*?<\/ref>|<!--[\s\S]*?-->/g,'').replace(/\{\{(?:lien|l)\|([^|}]+)[^}]*\}\}/g,'$1');
+ for(let i=0;i<3;i++)t=t.replace(/\{\{[^{}]*\}\}/g,'');
+ return t.replace(/\[\[(?:[^\]|]*\|)?([^\]]*)\]\]/g,'$1').replace(/'{2,}|<[^>]+>/g,'').replace(/^[\s:,;*—–-]+|\s+$/g,'');
+}
+const links=t=>[...t.matchAll(/\[\[([^\]|#:]+)|\{\{(?:lien|l)\|([^|}]+)/g)].map(m=>m[1]||m[2]);
+function parseNative(w,l){
+ let defs,syns,ex;
+ if(l==='de'){
+  const sec=w.split(/(?=^== )/m).find(s=>s.includes('{{Sprache|Deutsch}}'))||'';
+  const block=n=>((sec.split('{{'+n+'}}')[1]||'').split(/\n(?=\{\{|=|\n)/)[0]).split('\n').filter(x=>x.startsWith(':'));
+  const strip=x=>clean(x.replace(/^:+\s*\[[^\[\]]*\]/,''));
+  defs=block('Bedeutungen').map(strip);syns=block('Synonyme').flatMap(links);ex=block('Beispiele').map(strip);
+ }else{
+  const sec=w.split(/(?=^== \{\{langue\|)/m).find(s=>s.startsWith('== {{langue|fr}}'))||'';
+  const lines=sec.split('\n');
+  defs=lines.filter(x=>/^#(?![*:#])/.test(x)).map(x=>clean(x.slice(1)));
+  syns=sec.split(/\{\{S\|synonymes[^}]*\}\}=*/).slice(1).flatMap(s=>links(s.split(/\n=/)[0]));
+  ex=lines.map(x=>(x.match(/^#\*\s*\{\{exemple\|([^|{}]{8,})/)||[])[1]).filter(Boolean).map(clean);
+ }
+ const pm=l==='de'?(w.match(/\{\{Lautschrift\|([^}|]+)/)||[])[1]:(w.match(/\{\{pron\|([^|}]+)\|fr/)||[])[1];
+ return{say:pm?(l==='de'?'['+pm+']':'/'+pm+'/'):'',meaning:defs.find(Boolean)||'',synonyms:[...new Set(syns)].slice(0,6),example:ex.find(Boolean)||''};
+}
+async function nativeEntry(tries,l){
+ for(const t of tries){
+  const r=await(await fetch('https://'+l+'.wiktionary.org/w/api.php?action=parse&prop=wikitext&format=json&formatversion=2&redirects=1&origin=*&page='+encodeURIComponent(t))).json();
+  const d=r.parse&&parseNative(r.parse.wikitext,l);
+  if(d&&d.meaning)return{...d,word:t};
+ }
+}
+async function pron(word,l){
+ const bare=word.replace(/^(l['’]|(le|la|les|der|die|das|the) )/i,'');
+ for(const t of new Set([bare,bare.toLowerCase(),bare[0].toUpperCase()+bare.slice(1).toLowerCase()])){
+  const r=await(await fetch('https://'+l+'.wiktionary.org/w/api.php?action=parse&prop=wikitext&format=json&formatversion=2&redirects=1&origin=*&page='+encodeURIComponent(t))).json().catch(()=>null);
+  const w=r&&r.parse&&r.parse.wikitext;if(!w)continue;
+  let p='';
+  if(l==='en'){const sec=w.split(/(?=^==[^=])/m).find(s=>/^==\s*English/.test(s))||'',m=sec.match(/\{\{IPA\|en\|([^}]*)\}\}/);p=m?(m[1].split('|').find(x=>/^[\/\[]/.test(x))||''):''}
+  else p=parseNative(w,l).say;
+  if(p)return p;
+ }
+ return '';
+}
+async function wiktionary(word,l){
+ const bare=word.replace(/^(l['’]|(le|la|les|der|die|das|the) )/i,'');
+ const tries=[...new Set([bare,bare.toLowerCase(),bare[0].toUpperCase()+bare.slice(1).toLowerCase()])];
+ const text=x=>{const doc=new DOMParser().parseFromString(x||'','text/html');doc.querySelectorAll('style').forEach(n=>n.remove());return doc.body.textContent.trim()};
+ const own=l==='en'?null:await nativeEntry(tries,l).catch(()=>null);
+ let found=null;
+ for(const t of tries){
+  const r=await fetch('https://en.wiktionary.org/api/rest_v1/page/definition/'+encodeURIComponent(t));
+  if(!r.ok)continue;
+  const defs=((await r.json())[l]||[]).flatMap(p=>p.definitions).filter(x=>text(x.definition));
+  if(!defs.length)continue;
+  let synonyms=[];
+  if(l==='en')try{synonyms=(await(await fetch('https://api.datamuse.com/words?max=5&rel_syn='+encodeURIComponent(t))).json()).map(x=>x.word)}catch(e){}
+  found={found:true,word:t,meaning:text(defs[0].definition),synonyms,example:text((defs.find(x=>x.examples&&x.examples.length)||{examples:[]}).examples[0]),say:'',wrong:[]};
+  break;
+ }
+ if(!own){if(found&&l==='en')found.say=await pron(found.word,l).catch(()=>'');return found||{found:false}}
+ return{found:true,word:own.word,meaning:found?found.meaning:own.meaning,native:own.meaning,synonyms:own.synonyms,example:own.example||(found?found.example:''),say:own.say||'',wrong:[]};
+}
+const plain=w=>w.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().replace(/^(l['’]|(le|la|les|der|die|das|the) )/,'');
+function distance(a,b){let row=[...Array(b.length+1).keys()];for(let i=1;i<=a.length;i++){let prev=row[0];row[0]=i;for(let j=1;j<=b.length;j++){const t=row[j];row[j]=Math.min(row[j]+1,row[j-1]+1,prev+(a[i-1]===b[j-1]?0:1));prev=t}}return row[b.length]}
+async function similar(word,l){
+ const s=await sampleReady;
+ if(s){const r=await s.json('The user typed '+JSON.stringify(word)+', possibly misspelled or partial, looking for a '+names[l]+' word. Reply with only a JSON array of up to 5 real '+names[l]+' dictionary words spelled similarly, most alike first. Never invent words. Each item: {"word":"with article for German or French nouns",'+sayRule+',"meaning":"short English definition","native":"short definition written in '+names[l]+', empty for English","synonyms":["up to 5 '+names[l]+' synonyms"],"example":"one '+names[l]+' sentence","wrong":["3 plausible but incorrect English definitions"]}');return r.filter(d=>d.word&&d.meaning)}
+ const q=plain(word),terms=[word,q,q[0].toUpperCase()+q.slice(1),q.slice(0,Math.max(3,q.length-2))];
+ const lists=await Promise.all(terms.map(async t=>(await(await fetch('https://'+l+'.wiktionary.org/w/api.php?action=opensearch&profile=fuzzy&limit=10&namespace=0&format=json&origin=*&search='+encodeURIComponent(t))).json())[1]));
+ const near=[...new Set(lists.flat())].sort((a,b)=>distance(q,plain(a))-distance(q,plain(b))).slice(0,12);
+ const found=(await Promise.all(near.map(w=>wiktionary(w,l).catch(()=>null)))).filter(d=>d&&d.found);
+ return found.filter((d,i)=>found.findIndex(x=>x.word===d.word)===i);
+}
+function add(){
+ const l=lang,q=el('input',{placeholder:names[l]+' word'}),out=el('div'),msg=el('p',{className:'mute'});
+ const show=d=>out.replaceChildren(head({word:d.word,say:d.say,lang:l}),el('p',{textContent:d.meaning}),own({...d,lang:l}),
+  el('p',{className:'mute',textContent:(d.synonyms||[]).length?'Synonyms: '+d.synonyms.join(', '):'No synonyms found. You can add them later in My cards.'}),el('p',{lang:l,textContent:d.example||''}),
+  el('div',{className:'row'},btn('Add to practice',()=>{
+   if(Object.values(cards).some(c=>c.lang===l&&c.word.toLowerCase()===d.word.toLowerCase())){msg.textContent='That word is already in your cards.';return}
+   save({id:'c'+Date.now(),lang:l,word:d.word,say:d.say||'',meaning:d.meaning,native:d.native||'',synonyms:d.synonyms||[],example:d.example||'',wrong:d.wrong||[],box:0,due:today()});
+   out.replaceChildren();q.value='';msg.textContent='Added “'+d.word+'” to today’s practice.'},'go')));
+ let matches=[];
+ const list=()=>{msg.textContent='Tap the word you mean.';out.replaceChildren(...matches.map(d=>btn(d.word,()=>open(d),'opt')))};
+ const look=btn('Look up',async()=>{
+  const word=q.value.trim();if(!word)return;
+  look.disabled=true;msg.textContent='Searching…';out.replaceChildren();
+  try{matches=await similar(word,l);if(matches.length)list();else msg.textContent='No similar '+names[l]+' words found.'}
+  catch(e){msg.textContent='Search failed. Check your connection and try again.'}
+  look.disabled=false},'go');
+ function open(d){msg.textContent='';show(d);out.append(el('div',{className:'row'},btn('Back to results',list)))}
+ q.onkeydown=e=>{if(e.key==='Enter')look.click()};
+ view.append(el('div',{className:'card'},q,el('div',{className:'row'},look),msg,out));
+}
+function editCard(c,box,done){
+ const f=(label,v)=>{const i=el('textarea',{rows:label==='Meaning'?3:1,value:v||''});box.append(el('label',{},label,i));return i};
+ box.replaceChildren();
+ const w=f('Word',c.word),p=f('Pronunciation',c.say),m=f('Meaning',c.meaning),n=c.lang==='en'?null:f('Meaning in '+names[c.lang],c.native),y=f('Synonyms, separated by commas',c.synonyms.join(', ')),x=f('Example sentence',c.example);
+ box.append(el('div',{className:'row'},btn('Save changes',async()=>{if(!w.value.trim()||!m.value.trim())return;
+  await save({...c,word:w.value.trim(),say:p.value.trim(),meaning:m.value.trim(),native:n?n.value.trim():'',synonyms:y.value.split(',').map(s=>s.trim()).filter(Boolean),example:x.value.trim()});done()},'go'),btn('Cancel',done)));
+}
+function catalogue(){
+ const list=el('div'),find=el('input',{placeholder:'Search your '+names[lang]+' cards',oninput:()=>fill()});
+ function fill(){
+  const f=find.value.toLowerCase(),found=mine().filter(c=>(c.word+' '+c.meaning).toLowerCase().includes(f)).sort((a,b)=>a.word.localeCompare(b.word,lang));
+  list.replaceChildren(...found.map(c=>{let sure=false;const del=btn('Delete',async()=>{if(!sure){sure=true;del.textContent='Tap again to delete';return}await remove(c);fill()});
+   const box=el('div',{className:'card'});box.append(head(c),el('div',{textContent:c.meaning}),own(c),el('div',{className:'mute',textContent:c.synonyms.join(', ')}),el('div',{className:'row'},btn('Edit',()=>editCard(c,box,fill)),del));return box}));
+  if(!found.length)list.append(el('p',{textContent:'No cards to show.'}));
+ }
+ view.append(find,list);fill();
+}
+$('#lang').value=lang;
+$('#lang').onchange=e=>{lang=e.target.value;session=null;try{localStorage.setItem('lang',lang)}catch(x){}render()};
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{tab=b.dataset.v;render()});
+const use=async n=>{try{return window.claude?await claude.use(n):null}catch(e){return null}};
+const pending={},sampleReady=use('sample');
+(async()=>{
+ render();
+ sampleReady.then(s=>sample=s);
+ const d=await use('db'),u=await use('user');uid=u&&await u.id();
+ if(d&&uid){db=d;db.collection('data/users/'+uid).onSnapshot(snap=>{
+   cards={};snap.docs.forEach(x=>{const c=x.data();cards[c.id]={...c,synonyms:[...(c.synonyms||[])],wrong:[...(c.wrong||[])]}});
+   $('#status').textContent='';const first=!ready;ready=true;if(first)backfill();if(first||(!session&&tab==='practice'))render();
+  },()=>{$('#status').textContent='Could not load your cards. Reopen the page to try again.'})}
+ else{try{cards=JSON.parse(localStorage.getItem('cards'))||{}}catch(e){}ready=true;$('#status').textContent='Cards are saved in this browser only.';render();backfill()}
+})();
+</script>
+</body>
+</html>
