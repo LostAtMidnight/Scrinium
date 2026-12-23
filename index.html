@@ -19,10 +19,15 @@ input,textarea{width:100%;margin:.3rem 0}
 button{cursor:pointer}
 .go{background:var(--accent);color:var(--on);border-color:var(--accent)}
 :focus-visible{outline:2px solid var(--rule);outline-offset:2px}
-nav{display:flex;flex-wrap:wrap;margin:1rem 0 0;gap:.25rem}
-nav button{border-radius:8px 8px 0 0;border-bottom:0;background:transparent}
-nav button[aria-selected=true]{background:#2a2a2a;font-weight:600}
-.card{background:var(--card);border:1px solid var(--line);border-radius:0 6px 6px 6px;padding:1.2rem;margin-bottom:.8rem}
+nav{display:flex;margin:1rem 0 .9rem;border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:none}
+nav::-webkit-scrollbar{display:none}
+nav button{flex:1 0 auto;position:relative;border:0;border-radius:0;background:transparent;color:var(--mute);padding:.75rem .5rem .7rem;font-size:.82rem;white-space:nowrap}
+nav button[aria-selected=true]{color:#e3e6f2}
+nav button[aria-selected=true]::after{content:"";position:absolute;left:50%;bottom:-1px;width:30px;height:4px;transform:translateX(-50%);background:#d5d9ea;border-radius:3px 3px 0 0}
+.seg{display:flex;gap:.3rem;margin:0 0 .8rem}.seg button{flex:1;padding:.4rem .2rem;font-size:.8rem}.seg button[aria-pressed=true]{background:#2a2a2a;border-color:#888}
+.tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:.5rem;margin-bottom:.8rem}.tile{border:1px solid var(--line);border-radius:6px;background:var(--card);padding:.5rem .6rem}.tile b{display:block;font-size:1.4rem;line-height:1.2}.tile span{font-size:.75rem;color:var(--mute)}
+.chart svg{width:100%;height:auto;display:block}.chart h2{font-size:1rem;margin:0 0 .4rem;font-weight:600}
+.card{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:1.2rem;margin-bottom:.8rem}
 .word{flex-wrap:wrap;font-size:2rem;font-weight:600;border-bottom:2px solid var(--rule);padding-bottom:.3rem;margin:0 0 .8rem;display:flex;justify-content:space-between;align-items:center;gap:.5rem;overflow-wrap:anywhere}
 .word button{font-size:1rem;font-weight:400}
 .word small{flex-basis:100%;font-size:.85rem;font-weight:400;color:var(--mute)}
@@ -34,6 +39,7 @@ nav button[aria-selected=true]{background:#2a2a2a;font-weight:600}
 .card.bad{border-color:#e5484d;box-shadow:0 0 0 2px #e5484d,0 0 26px #e5484d66}
 .ans{border:2px solid #2fbf71;background:#0d2a1b;border-radius:4px;padding:.6rem .8rem;margin:.5rem 0}
 .ans p{margin:.3rem 0}
+.w{display:flex;gap:.4rem;margin:.35rem 0}.w>button:first-child{flex:1;text-align:left}.w.gone>button:first-child{text-decoration:line-through;color:var(--mute)}.w.have{color:var(--mute)}
 .mute{color:var(--mute);font-size:.9rem}
 </style>
 </head>
@@ -41,14 +47,14 @@ nav button[aria-selected=true]{background:#2a2a2a;font-weight:600}
 <main>
 <header><h1>Scrinium</h1>
 <select id="lang" aria-label="Language to practise"><option value="en">English</option><option value="fr">Français</option><option value="de">Deutsch</option></select></header>
-<nav><button data-v="practice">Practice</button><button data-v="daily">Word of the day</button><button data-v="add">Dictionary</button><button data-v="cards">My cards</button></nav>
+<nav><button data-v="practice">Practice</button><button data-v="daily">WOTD</button><button data-v="add">Dictionary</button><button data-v="text">Text</button><button data-v="cards">Cards</button><button data-v="stats">Stats</button></nav>
 <p class="mute" id="status" role="status">Opening your cards…</p>
 <div id="view" aria-live="polite"></div>
 </main>
 <script>
 const $=s=>document.querySelector(s),view=$('#view');
 const names={en:'English',fr:'French',de:'German'},voices={en:'en-GB',fr:'fr-FR',de:'de-DE'};
-let cards={},tab='practice',lang='en',db=null,uid=null,sample=null,session=null,mode='mc',ready=false;
+let logs={},cards={},tab='practice',lang='en',db=null,uid=null,sample=null,session=null,mode='mc',ready=false;
 try{lang=localStorage.getItem('lang')||'en'}catch(e){}
 function el(tag,props,...kids){const n=Object.assign(document.createElement(tag),props);n.append(...kids.filter(k=>k!=null));return n}
 const btn=(t,f,c)=>el('button',{type:'button',textContent:t,onclick:f,className:c||''});
@@ -68,6 +74,8 @@ function speak(word,l){
 }
 const head=c=>el('div',{className:'word',lang:c.lang},c.word,btn('Listen',()=>speak(c.word,c.lang)),c.say?el('small',{textContent:c.say}):null);
 const sayRule='"say":"easy English-reader respelling of the pronunciation, hyphenated, stressed syllable in capitals, like wah-ZOH for oiseau"';
+function saveLog(d){logs[d.id]=d;if(!db){try{localStorage.setItem('logs',JSON.stringify(logs))}catch(e){}return}db.doc('data/users/'+uid+'/'+d.id).set(d).catch(()=>{})}
+function logAnswer(l,t,ok){const id='log-'+today()+'-'+l,d={...(logs[id]||{id,kind:'log',day:today(),lang:l,m:0,mOk:0,s:0,sOk:0})};d[t]++;if(ok)d[t+'Ok']++;saveLog(d)}
 function local(){try{localStorage.setItem('cards',JSON.stringify(cards))}catch(e){$('#status').textContent='This browser could not save your cards.'}}
 async function save(c){cards[c.id]=c;if(!db)return local();try{await db.doc('data/users/'+uid+'/'+c.id).set(c)}catch(e){$('#status').textContent='Could not save “'+c.word+'”. Try again.'}}
 async function remove(c){delete cards[c.id];if(!db)return local();try{await db.doc('data/users/'+uid+'/'+c.id).delete()}catch(e){$('#status').textContent='Could not delete that card.'}}
@@ -76,21 +84,33 @@ function render(){
  document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-selected',b.dataset.v===tab));
  view.replaceChildren();
  if(!ready)return;
- ({practice,daily,add,cards:catalogue})[tab]();
+ ({practice,daily,add,text:fromText,cards:catalogue,stats})[tab]();
 }
 const isNew=c=>Date.now()-(+String(c.id).slice(1)||0)<7*864e5;
+let flash=null;
+function flashcard(){
+ view.replaceChildren();
+ const f=flash,c=f.list[f.i],last=f.i===f.list.length-1,box=el('div',{className:'card'});view.append(box);
+ const go=d=>{f.i+=d;f.flip=false;flashcard();speak(f.list[f.i].word,f.list[f.i].lang)};
+ box.append(el('p',{className:'mute',textContent:'New word '+(f.i+1)+' of '+f.list.length}),head(c));
+ if(f.flip)box.append(el('div',{className:'ans'},el('p',{textContent:c.meaning}),own(c),c.synonyms.length?el('p',{className:'mute',textContent:'Synonyms: '+c.synonyms.join(', ')}):null,c.example?el('p',{lang:c.lang,textContent:c.example}):null));
+ else box.append(el('p',{className:'mute',textContent:'Try to recall the meaning, then flip the card.'}),btn('Flip card',()=>{f.flip=true;flashcard()},'go'));
+ const prev=btn('Previous',()=>go(-1));prev.disabled=f.i===0;
+ box.append(el('div',{className:'row'},prev,last?btn('Finish',()=>{flash=null;render()},'go'):btn('Next',()=>go(1),'go'),last?null:btn('Close',()=>{flash=null;render()})));
+}
 function practice(){
  if(session)return question();
+ if(flash)return flashcard();
  const all=mine(),fresh=all.filter(c=>isNew(c)&&c.last!==today()),due=all.filter(c=>!isNew(c)&&(!c.due||c.due<=today())).sort((a,b)=>(a.miss?0:!a.seen?1:2)-(b.miss?0:!b.seen?1:2)||(a.due||'').localeCompare(b.due||'')),LIMIT=20;
  const box=el('div',{className:'card'});view.append(box);
  if(!all.length){box.append(el('p',{textContent:'No '+names[lang]+' cards yet. Add your first word to start practising.'}),btn('Look up a word',()=>{tab='add';render()},'go'));return}
  const sel=el('select',{onchange:e=>mode=e.target.value},el('option',{value:'mc',textContent:'Multiple choice'}),el('option',{value:'write',textContent:'Write the answer'}));
  sel.value=mode;
  const start=(list,types=['m'],record=true)=>{session={q:shuffle(list).flatMap(c=>types.filter(t=>t==='m'||c.synonyms.length).map(t=>({c,t}))),i:0,miss:new Set(),n:0,record};question(true)};
- const syn=all.filter(c=>c.synonyms.length);
+ const syn=all.filter(c=>c.synonyms.length),newOnes=all.filter(c=>!c.seen||isNew(c)).sort((a,b)=>(+String(b.id).slice(1))-(+String(a.id).slice(1)));
  const total=fresh.length+due.length;
  box.append(el('p',{textContent:total?(fresh.length?fresh.length+' new '+(fresh.length>1?'cards':'card')+' from this week':'')+(fresh.length&&due.length?' and ':'')+(due.length?due.length+' '+(due.length>1?'cards':'card')+' to review'+(due.length>LIMIT?' (the '+LIMIT+' waiting longest today)':''):'')+'.':'You’re done for today. Cards come back when you haven’t seen them for a while.'}),el('label',{textContent:'Meaning questions: '},sel),
-  el('div',{className:'row'},total?btn('Start daily practice',()=>start([...fresh,...due.slice(0,LIMIT)]),'go'):null,syn.length?btn('Practise synonyms only',()=>start(syn,['s'],false)):null));
+  el('div',{className:'row'},total?btn('Start daily practice',()=>start([...fresh,...due.slice(0,LIMIT)]),'go'):null,newOnes.length?btn('Review new words ('+newOnes.length+')',()=>{flash={list:newOnes,i:0,flip:false};render();speak(newOnes[0].word,newOnes[0].lang)}):null,syn.length?btn('Practise synonyms only',()=>start(syn,['s'],false)):null));
 }
 function question(fresh){
  view.replaceChildren();
@@ -100,7 +120,7 @@ function question(fresh){
  box.append(el('p',{className:'mute',textContent:(s.i+1)+' of '+s.q.length}),head(c),el('p',{textContent:meaning?'What does this word mean?':'Write some synonyms for this word.'}));
  const answer=el('div');box.append(answer);
  let done=false;
- const grade=ok=>{if(done)return;done=true;box.classList.add(ok?'ok':'bad');if(ok)s.n++;else s.miss.add(c.id);
+ const grade=ok=>{if(done)return;done=true;logAnswer(c.lang,item.t,ok);box.classList.add(ok?'ok':'bad');if(ok)s.n++;else s.miss.add(c.id);
   const last=!s.q.slice(s.i+1).some(x=>x.c.id===c.id);
   if(last&&s.record){const bad=s.miss.has(c.id),young=isNew(c),lv=bad?0:young?(c.box||0):Math.min((c.box||0)+1,5),d=new Date();d.setDate(d.getDate()+[1,3,7,14,30,60][young?0:lv]);save({...c,box:lv,seen:true,miss:bad,last:today(),due:d.toLocaleDateString('en-CA')})}};
  const next=()=>{s.i++;question(true)};
@@ -149,6 +169,7 @@ async function daily(){
 }
 let filled=false;
 async function backfill(){
+ for(const c of Object.values(cards))if(/^[\/\[]/.test(c.say||'')){const r=respell(c.say,c.lang);if(r)await save({...c,say:r})}
  const s=await sampleReady,need=Object.values(cards).filter(c=>!c.say).slice(0,40);
  if(filled||!need.length)return;filled=true;
  try{
@@ -156,6 +177,88 @@ async function backfill(){
    for(const [i,c] of need.entries())if(r[i]&&cards[c.id])await save({...cards[c.id],say:String(r[i])})}
   else for(const c of need){const p=await pron(c.word,c.lang).catch(()=>'');if(p&&cards[c.id])await save({...cards[c.id],say:p})}
   if(!session)render()}catch(e){}
+}
+const IPA={
+ en:{v:'ɑː:ah ɑ:ah æ:a ʌ:uh ə:uh ɛ:eh e:eh eɪ:ay aɪ:eye ɔɪ:oy oʊ:oh əʊ:oh aʊ:ow ɪ:ih iː:ee i:ee ʊ:uu uː:oo u:oo ɜː:ur ɜ:ur ɝ:ur ɚ:er ɔː:aw ɔ:aw ɒ:o ɪə:eer ɛə:air ʊə:oor',c:'tʃ:ch dʒ:j ʃ:sh ʒ:zh θ:th ð:th ŋ:ng j:y ɹ:r r:r ɾ:t ɫ:l x:kh ɡ:g g:g ʔ:'},
+ fr:{v:'a:ah ɑ:ah e:ay ɛ:eh ə:uh i:ee o:oh ɔ:o u:oo y:ew ø:uh œ:uh ɑ̃:ahn ɛ̃:an ɔ̃:ohn œ̃:uhn',c:'ʁ:r ʒ:zh ʃ:sh ɲ:ny ŋ:ng j:y w:w ɥ:w ɡ:g g:g ʔ:'},
+ de:{v:'aː:ah a:ah ɛː:eh ɛ:eh eː:ay e:ay ɪ:ih iː:ee i:ee ɔ:o oː:oh o:oh ʊ:oo uː:oo u:oo ʏ:ew yː:ew y:ew øː:er ø:er œ:er ə:uh ɐ:uh aɪ:eye aʊ:ow ɔʏ:oy ɔɪ:oy',c:'ç:kh x:kh ʃ:sh ʒ:zh pf:pf ts:ts tʃ:ch dʒ:j ŋ:ng ʁ:r ʀ:r r:r j:y v:v z:z ɡ:g g:g ʔ:'}};
+function respell(ipa,l){
+ const T=IPA[l];if(!T)return'';
+ const map=new Map(),mk=(s,k)=>s.split(' ').forEach(q=>{const[a,b]=q.split(':');map.set(a.normalize('NFD'),[b,k])});
+ mk(T.v,'v');mk(T.c,'c');
+ const keys=[...map.keys()].sort((a,b)=>b.length-a.length);
+ const s=ipa.normalize('NFD').replace(/[\/\[\]()]/g,'').replace(/[\u032f\u0329\u0361\u0325\u02b0\u02b7\u02b2\u203f]/g,'').replace(/[ -]/g,'.');
+ const toks=[];
+ for(let i=0;i<s.length;){
+  const ch=s[i];
+  if(ch==='.'||ch==='ˈ'||ch==='ˌ'){toks.push({m:ch});i++;continue}
+  if(ch==='ː'||ch==='ˑ'){i++;continue}
+  const k=keys.find(k=>s.startsWith(k,i));
+  if(k){const[o,t]=map.get(k);toks.push({o,t});i+=k.length;continue}
+  if(/[bdfhklmnpstvwz]/.test(ch)){toks.push({o:ch,t:'c'});i++;continue}
+  return'';
+ }
+ const syl=[];let chunk=[],pend=false,anyStress=false;
+ const flush=()=>{
+  if(!chunk.length)return;
+  const vi=chunk.map((t,i)=>t.t==='v'?i:-1).filter(i=>i>=0);
+  if(!vi.length&&syl.length){syl[syl.length-1].t+=chunk.map(x=>x.o).join('');chunk=[];return}
+  const cuts=[0];
+  for(let a=0;a<vi.length-1;a++){
+   const from=vi[a]+1,to=vi[a+1],n=to-from;let cut=to;
+   if(n===1)cut=from;
+   else if(n>=2)cut=(/^[lryw]$/.test(chunk[to-1].o)&&!/^[lry]$/.test(chunk[to-2].o))?to-2:to-1;
+   cuts.push(cut);
+  }
+  cuts.push(chunk.length);
+  for(let a=0;a<cuts.length-1;a++)syl.push({t:chunk.slice(cuts[a],cuts[a+1]).map(x=>x.o).join(''),st:a===0&&pend});
+  pend=false;chunk=[];
+ };
+ for(const t of toks){if(t.m){flush();if(t.m==='ˈ'){pend=true;anyStress=true}}else chunk.push(t)}
+ flush();
+ if(!syl.length)return'';
+ if(!anyStress&&l==='fr'&&syl.length>1)syl[syl.length-1].st=true;
+ return syl.map(x=>x.st&&syl.length>1?x.t.toUpperCase():x.t).join('-');
+}
+let S={p:'30',all:false};
+const ds=t=>new Date(t).toLocaleDateString('en-CA'),DAY=864e5;
+function buckets(p){
+ const B=[],idx=new Map();let first;
+ if(p==='7'||p==='30'){const n=+p;for(let o=n-1;o>=0;o--){const d=new Date(Date.now()-o*DAY);idx.set(ds(d),B.length);B.push(n===7?d.toLocaleDateString('en',{weekday:'short'}):String(d.getDate()))}first=ds(Date.now()-(n-1)*DAY)}
+ else if(p==='12w'){for(let w=11;w>=0;w--){const i=B.length;B.push(w?w+'w':'now');for(let o=w*7;o<w*7+7;o++)idx.set(ds(Date.now()-o*DAY),i)}first=ds(Date.now()-83*DAY)}
+ else{for(let m=11;m>=0;m--){const d=new Date();d.setDate(1);d.setMonth(d.getMonth()-m);idx.set(ds(d).slice(0,7),B.length);B.push(d.toLocaleDateString('en',{month:'short'}))}first=[...idx.keys()][0]}
+ return{B,first,at:date=>idx.get(p==='12m'?date.slice(0,7):date)};
+}
+function chart(title,B,series,o={}){
+ const W=340,H=150,L=30,R=6,T=8,Bt=20,n=B.length,pw=W-L-R,ph=H-T-Bt,bw=pw/n,bar=o.type!=='line';
+ const raw=o.max||Math.max(1,...(bar?B.map((_,i)=>series.reduce((s,x)=>s+(x.v[i]||0),0)):series[0].v.map(x=>x||0))),max=Math.ceil(raw);
+ let g='<line x1="'+L+'" x2="'+(W-R)+'" y1="'+(T+ph)+'" y2="'+(T+ph)+'" stroke="#333"/><line x1="'+L+'" x2="'+(W-R)+'" y1="'+T+'" y2="'+T+'" stroke="#222"/>'
+  +'<text x="'+(L-4)+'" y="'+(T+3)+'" text-anchor="end" font-size="9" fill="#999">'+max+'</text><text x="'+(L-4)+'" y="'+(T+ph+3)+'" text-anchor="end" font-size="9" fill="#999">0</text>';
+ if(bar)for(let i=0;i<n;i++){let y=T+ph;series.forEach(s=>{const hh=(s.v[i]||0)/max*ph;y-=hh;if(hh>0)g+='<rect x="'+(L+i*bw+bw*.15)+'" y="'+y+'" width="'+bw*.7+'" height="'+hh+'" rx="1" fill="'+s.c+'"/>'})}
+ else{let pts=[];const flush=()=>{if(pts.length>1)g+='<polyline fill="none" stroke="'+series[0].c+'" stroke-width="2" points="'+pts.join(' ')+'"/>';pts=[]};
+  series[0].v.forEach((v,i)=>{if(v==null){flush();return}const x=L+(i+.5)*bw,y=T+ph-v/max*ph;pts.push(x+','+y);if(n<=12||series[0].v.filter(q=>q!=null).length<4)g+='<circle cx="'+x+'" cy="'+y+'" r="2.5" fill="'+series[0].c+'"/>'});flush()}
+ const step=Math.ceil(n/8);B.forEach((b,i)=>{if(i%step===0||i===n-1&&n%step===1)g+='<text x="'+(L+(i+.5)*bw)+'" y="'+(H-5)+'" text-anchor="middle" font-size="9" fill="#999">'+b+'</text>'});
+ return el('div',{className:'card chart'},el('h2',{textContent:title}),o.legend?el('p',{className:'mute',innerHTML:o.legend}):null,el('div',{innerHTML:'<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="'+title+'">'+g+'</svg>'}));
+}
+function stats(){
+ const l=lang,pick=x=>S.all||x.lang===l;
+ const cs=Object.values(cards).filter(pick),ls=Object.values(logs).filter(pick);
+ const{B,first,at}=buckets(S.p),n=B.length,added=Array(n).fill(0),ok=Array(n).fill(0),bad=Array(n).fill(0);
+ let base=0;
+ cs.forEach(c=>{const d=ds(+String(c.id).slice(1)||0),i=at(d);if(i!==undefined)added[i]++;else if(d.slice(0,first.length)<first)base++});
+ ls.forEach(x=>{const i=at(x.day);if(i===undefined)return;const t=x.m+x.s,o=x.mOk+x.sOk;ok[i]+=o;bad[i]+=t-o});
+ let run=base;const size=added.map(a=>run+=a),acc=B.map((_,i)=>ok[i]+bad[i]?Math.round(ok[i]/(ok[i]+bad[i])*100):null);
+ const sum=a=>a.reduce((x,y)=>x+y,0),rev=sum(ok)+sum(bad),days=new Set(ls.filter(x=>x.m+x.s>0).map(x=>x.day));
+ let streak=0,t=Date.now();if(!days.has(ds(t)))t-=DAY;while(days.has(ds(t))){streak++;t-=DAY}
+ const tile=(v,k)=>el('div',{className:'tile'},el('b',{textContent:String(v)}),el('span',{textContent:k}));
+ const seg=el('div',{className:'seg'},...[['7','7 days'],['30','30 days'],['12w','12 weeks'],['12m','12 months']].map(([p,t])=>{const b=btn(t,()=>{S.p=p;render()});b.setAttribute('aria-pressed',S.p===p);return b}));
+ const all=btn('All languages',()=>{S.all=!S.all;render()});all.setAttribute('aria-pressed',S.all);all.style.cssText='margin-bottom:.8rem;'+(S.all?'background:#2a2a2a;border-color:#888':'');
+ view.append(seg,all,el('div',{className:'tiles'},tile(streak,'Day streak'),tile(rev,'Reviews'),tile(rev?Math.round(sum(ok)/rev*100)+'%':'–','Accuracy'),tile(sum(added),'Words added'),tile(cs.length,'Total words'),tile(cs.filter(c=>c.box>=4).length,'Well known')),
+  chart('Words added',B,[{v:added,c:'#e8eeea'}]),
+  chart('Reviews',B,[{v:ok,c:'#2fbf71'},{v:bad,c:'#e5484d'}],{legend:'<span style="color:#2fbf71">■</span> Correct &nbsp;<span style="color:#e5484d">■</span> Missed'}),
+  chart('Accuracy (%)',B,[{v:acc,c:'#e8eeea'}],{type:'line',max:100}),
+  chart('Library size',B,[{v:size,c:'#e8eeea'}],{type:'line'}),
+  el('p',{className:'mute',textContent:'Review history starts from your first practice after this update. Library size counts the cards you have now.'}));
 }
 function clean(t){
  t=t.replace(/<ref[^>]*\/>|<ref[\s\S]*?<\/ref>|<!--[\s\S]*?-->/g,'').replace(/\{\{(?:lien|l)\|([^|}]+)[^}]*\}\}/g,'$1');
@@ -178,7 +281,7 @@ function parseNative(w,l){
   ex=lines.map(x=>(x.match(/^#\*\s*\{\{exemple\|([^|{}]{8,})/)||[])[1]).filter(Boolean).map(clean);
  }
  const pm=l==='de'?(w.match(/\{\{Lautschrift\|([^}|]+)/)||[])[1]:(w.match(/\{\{pron\|([^|}]+)\|fr/)||[])[1];
- return{say:pm?(l==='de'?'['+pm+']':'/'+pm+'/'):'',meaning:defs.find(Boolean)||'',synonyms:[...new Set(syns)].slice(0,6),example:ex.find(Boolean)||''};
+ return{say:pm?respell(pm,l):'',meaning:defs.find(Boolean)||'',synonyms:[...new Set(syns)].slice(0,6),example:ex.find(Boolean)||''};
 }
 async function nativeEntry(tries,l){
  for(const t of tries){
@@ -193,7 +296,7 @@ async function pron(word,l){
   const r=await(await fetch('https://'+l+'.wiktionary.org/w/api.php?action=parse&prop=wikitext&format=json&formatversion=2&redirects=1&origin=*&page='+encodeURIComponent(t))).json().catch(()=>null);
   const w=r&&r.parse&&r.parse.wikitext;if(!w)continue;
   let p='';
-  if(l==='en'){const sec=w.split(/(?=^==[^=])/m).find(s=>/^==\s*English/.test(s))||'',m=sec.match(/\{\{IPA\|en\|([^}]*)\}\}/);p=m?(m[1].split('|').find(x=>/^[\/\[]/.test(x))||''):''}
+  if(l==='en'){const sec=w.split(/(?=^==[^=])/m).find(s=>/^==\s*English/.test(s))||'',m=sec.match(/\{\{IPA\|en\|([^}]*)\}\}/);p=m?respell(m[1].split('|').find(x=>/^[\/\[]/.test(x))||'','en'):''}
   else p=parseNative(w,l).say;
   if(p)return p;
  }
@@ -228,6 +331,62 @@ async function similar(word,l){
  const near=[...new Set(lists.flat())].sort((a,b)=>distance(q,plain(a))-distance(q,plain(b))).slice(0,12);
  const found=(await Promise.all(near.map(w=>wiktionary(w,l).catch(()=>null)))).filter(d=>d&&d.found);
  return found.filter((d,i)=>found.findIndex(x=>x.word===d.word)===i);
+}
+const STOP={
+ en:'the a an and or but of to in on at for with by from is are was were be been am it its this that these those i you he she we they me him her us them my your his our their as if not no so do does did have has had will would can could than then there'.split(' '),
+ fr:'le la les l un une des du de d et ou mais en à au aux dans sur sous pour par avec sans ce cet cette ces je tu il elle on nous vous ils elles me te se ne pas que qui qu est sont a ont suis es été être avoir mon ma mes ton ta tes son sa ses notre votre leur y'.split(' '),
+ de:'der die das den dem des ein eine einen einem einer und oder aber in im an auf mit von zu zum zur für bei aus nach ich du er sie es wir ihr ist sind war waren bin bist hat haben nicht sich als wie auch'.split(' ')};
+const cache={};
+let T={text:'',words:null,lang:'',open:null,note:''};
+async function fetchEntry(word,l){
+ const k=l+':'+word.toLowerCase();if(cache[k])return cache[k];
+ const s=await sampleReady;
+ const d=s?await s.json('You are a careful '+names[l]+' dictionary. Entry requested: '+JSON.stringify(word)+' (taken from a sentence; if it is an inflected form, give its base form as "word"). Reply with only JSON: {"found":boolean,"word":"correct spelling, with article for German or French nouns",'+sayRule+',"meaning":"short definition of the most common sense, in English","native":"short definition written in '+names[l]+', empty for English","synonyms":["up to 5 '+names[l]+' synonyms, empty if none"],"example":"one '+names[l]+' sentence","wrong":["3 plausible but incorrect English definitions of similar length"]}. Set found to false if it is not a '+names[l]+' word.'):await wiktionary(word,l);
+ if(d&&d.found)cache[k]=d;return d;
+}
+function extract(text,l){
+ const seen=new Set(),out=[];
+ for(let t of text.match(/\p{L}+(?:['’]\p{L}+)*/gu)||[]){
+  if(l==='fr')t=t.replace(/^(l|d|j|m|t|s|n|c|qu|jusqu|lorsqu|puisqu)['’]/i,'');
+  if(l==='en'){t=t.replace(/['’]s$/i,'');if(/['’]/.test(t))continue}
+  const k=t.toLowerCase();
+  if(k.length<2||STOP[l].includes(k)||seen.has(k))continue;
+  seen.add(k);out.push({w:l==='de'?t:k,gone:false,done:false});
+ }
+ return out;
+}
+function fromText(){
+ const l=lang,known=x=>x.done||Object.values(cards).some(c=>c.lang===l&&plain(c.word)===plain(x.w));
+ const ta=el('textarea',{rows:5,placeholder:'Paste a '+names[l]+' sentence or paragraph',value:T.text,oninput:e=>{T.text=e.target.value}}),out=el('div');
+ const find=btn('Find words',()=>{T={text:ta.value,words:extract(ta.value,l),lang:l,open:null,note:''};draw()},'go');
+ function draw(){
+  out.replaceChildren();
+  if(!T.words||T.lang!==l)return;
+  const live=T.words.filter(x=>!x.gone&&!known(x)),have=T.words.filter(known).length,gone=T.words.filter(x=>x.gone).length;
+  const note=el('p',{className:'mute',textContent:T.note});
+  const addAll=async()=>{
+   addBtn.disabled=true;let ok=0;const miss=[];
+   for(const [i,x] of live.entries()){
+    note.textContent='Adding '+(i+1)+' of '+live.length+'…';
+    try{const d=await fetchEntry(x.w,l);
+     if(d&&d.found&&d.meaning){if(!Object.values(cards).some(c=>c.lang===l&&plain(c.word)===plain(d.word))){await save({id:'c'+(Date.now()+i),lang:l,word:d.word,say:d.say||'',meaning:d.meaning,native:d.native||'',synonyms:d.synonyms||[],example:d.example||'',wrong:d.wrong||[],box:0,due:today()});ok++}x.done=true}
+     else miss.push(x.w)}catch(e){miss.push(x.w)}
+   }
+   T.note='Added '+ok+(ok===1?' word':' words')+(miss.length?'. No entry found for: '+miss.join(', ')+'.':'.');draw();
+  };
+  const addBtn=btn(live.length?'Add '+live.length+(live.length===1?' word':' words')+' to practice':'Nothing left to add',addAll,'go');addBtn.disabled=!live.length;
+  out.append(el('p',{textContent:live.length+(live.length===1?' word':' words')+' you can add'+(have?' · '+have+' already in your cards':'')+(gone?' · '+gone+' removed':'')+'. Common little words are skipped. Tap a word for its meaning.'}),addBtn,note);
+  T.words.forEach(x=>{
+   if(known(x)){out.append(el('div',{className:'w have',lang:l,textContent:x.w+' (in your cards)'}));return}
+   const row=el('div',{className:'w'+(x.gone?' gone':'')},btn(x.w,()=>{if(x.gone)return;T.open=T.open===x.w?null:x.w;draw()}),btn(x.gone?'Restore':'Remove',()=>{x.gone=!x.gone;if(T.open===x.w)T.open=null;draw()}));
+   row.firstChild.lang=l;out.append(row);
+   if(T.open===x.w){const panel=el('div',{className:'ans'},el('p',{className:'mute',textContent:'Looking up…'}));out.append(panel);
+    fetchEntry(x.w,l).then(d=>{if(T.open!==x.w)return;
+     panel.replaceChildren(...(d&&d.found?[head({word:d.word,say:d.say,lang:l}),el('p',{textContent:d.meaning}),own({...d,lang:l})]:[el('p',{textContent:'No dictionary entry for this exact form.'})]))
+    }).catch(()=>panel.replaceChildren(el('p',{textContent:'Lookup failed. Try again.'})));}
+  });
+ }
+ view.append(el('div',{className:'card'},ta,el('div',{className:'row'},find)),out);draw();
 }
 function add(){
  const l=lang,q=el('input',{placeholder:names[l]+' word'}),out=el('div'),msg=el('p',{className:'mute'});
@@ -267,7 +426,7 @@ function catalogue(){
  view.append(find,list);fill();
 }
 $('#lang').value=lang;
-$('#lang').onchange=e=>{lang=e.target.value;session=null;try{localStorage.setItem('lang',lang)}catch(x){}render()};
+$('#lang').onchange=e=>{lang=e.target.value;session=null;flash=null;try{localStorage.setItem('lang',lang)}catch(x){}render()};
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{tab=b.dataset.v;render()});
 const use=async n=>{try{return window.claude?await claude.use(n):null}catch(e){return null}};
 const pending={},sampleReady=use('sample');
@@ -276,10 +435,10 @@ const pending={},sampleReady=use('sample');
  sampleReady.then(s=>sample=s);
  const d=await use('db'),u=await use('user');uid=u&&await u.id();
  if(d&&uid){db=d;db.collection('data/users/'+uid).onSnapshot(snap=>{
-   cards={};snap.docs.forEach(x=>{const c=x.data();cards[c.id]={...c,synonyms:[...(c.synonyms||[])],wrong:[...(c.wrong||[])]}});
+   cards={};logs={};snap.docs.forEach(x=>{const c=x.data();if(c.kind==='log'){logs[c.id]=c;return}cards[c.id]={...c,synonyms:[...(c.synonyms||[])],wrong:[...(c.wrong||[])]}});
    $('#status').textContent='';const first=!ready;ready=true;if(first)backfill();if(first||(!session&&tab==='practice'))render();
   },()=>{$('#status').textContent='Could not load your cards. Reopen the page to try again.'})}
- else{try{cards=JSON.parse(localStorage.getItem('cards'))||{}}catch(e){}ready=true;$('#status').textContent='Cards are saved in this browser only.';render();backfill()}
+ else{try{cards=JSON.parse(localStorage.getItem('cards'))||{};logs=JSON.parse(localStorage.getItem('logs'))||{}}catch(e){}ready=true;$('#status').textContent='Cards are saved in this browser only.';render();backfill()}
 })();
 </script>
 </body>
